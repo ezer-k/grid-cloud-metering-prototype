@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grid-metering"
+version = "0.1.0"
+description = "Grid metering prototype: one site, append-only events"
+requires-python = ">=3.14"
+dependencies = ["psycopg[binary]>=3.2.10"]
+
+[project.scripts]
+grid-metering = "grid_metering.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,8 @@
+.venv/
+*.egg-info/
+models/
+llama-*/
+.download.*/
+report.html
+__pycache__/
+*.pyc

@@ -1,0 +1,39 @@
+# Minimal Postgres for Kubernetes (dev only; use a Secret in real life).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: grid-postgres }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: grid-postgres } }
+  template:
+    metadata: { labels: { app: grid-postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - { name: POSTGRES_USER, value: grid }
+            - { name: POSTGRES_PASSWORD, value: grid-dev-only }
+            - { name: POSTGRES_DB, value: grid }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "grid", "-d", "grid"] }
+          ports: [{ containerPort: 5432 }]
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: grid-postgres-data }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: grid-postgres-data }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: grid-postgres }
+spec:
+  selector: { app: grid-postgres }
+  ports: [{ port: 5432, targetPort: 5432 }]
