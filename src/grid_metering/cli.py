@@ -9,6 +9,7 @@ from .db import connect
 from .events import EventStore
 from .executors import FunctionExecutor, ModelExecutor, PodExecutor
 from .ids import new_id
+from .models import MODELS
 
 SITE_ID = "site_01900000-0000-7000-8000-000000000001"
 NODE_ID = "node_01900000-0000-7000-8000-000000000001"
@@ -38,6 +39,10 @@ def main(argv=None) -> int:
     i = sub.add_parser("inference", help="run one model query")
     i.add_argument("prompt")
     i.add_argument("--max-tokens", type=int, default=48)
+    i.add_argument("--model", choices=MODELS)
+    i.add_argument("--context-size", type=int, default=4096)
+    i.add_argument("--temperature", type=float, default=0.0)
+    i.add_argument("--seed", type=int)
     f = sub.add_parser("function", help="run one trusted Python handler")
     f.add_argument("file", type=Path)
     f.add_argument("--input", type=json.loads, default=None)
@@ -63,7 +68,9 @@ def main(argv=None) -> int:
         if args.cmd in ("inference", "function", "pod"):
             customer = ensure_customer(db, args.customer)
             if args.cmd == "inference":
-                ev = ModelExecutor(store).query(customer, args.prompt, max_tokens=args.max_tokens)
+                ev = ModelExecutor(store).query(customer, args.prompt, max_tokens=args.max_tokens,
+                    model=args.model, context_size=args.context_size,
+                    temperature=args.temperature, seed=args.seed)
                 print(json.dumps(ev, indent=2, ensure_ascii=False))
                 return int(ev["type"] == "inference.failed")
             if args.cmd == "function":

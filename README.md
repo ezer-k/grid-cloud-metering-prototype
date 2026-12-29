@@ -51,6 +51,15 @@ bash scripts/download.sh
 grid-metering inference --customer acme "What is distributed computing?" --max-tokens 48
 ```
 
+For other models, download by name and pass the same name to inference.
+
+```sh
+bash scripts/download.sh smollm2-1.7b qwen-3b
+grid-metering inference --customer acme --model smollm2-1.7b "What is distributed computing?"
+```
+
+All three downloads are pinned Q4_K_M GGUF files with SHA-256 checks. The default remains Qwen 2.5 0.5B. Set `GRID_MODEL_DIR` to share a model directory across checkouts. `--context-size` defaults to 4096, and sampling can be configured with `--temperature` and `--seed`.
+
 Records `inference.started` before execution, then `inference.completed` or `inference.failed`. Successful inference includes input/output tokens, CPU time and elapsed time. Terminal inference events split elapsed time into `startup_wall_seconds` (through server readiness, or startup failure), `inference_wall_seconds` (readiness through request completion or failure), and `shutdown_wall_seconds` (cleanup). CPU and modeled energy remain whole-run totals.
 
 ### 2. Python function
