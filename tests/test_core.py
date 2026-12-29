@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -78,6 +79,32 @@ class LedgerTests(unittest.TestCase):
                 db.close()
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(len(set(pool.map(write, range(20)))), 1)
+
+    def test_inference_options(self):
+        executor = ModelExecutor(self.store)
+        for options, timeout in [({}, 300), (dict(json_output=True, timeout_seconds=1800), 1800)]:
+            with (self.subTest(options=options),
+                patch("subprocess.Popen"), patch("os.waitid", return_value=None),
+                patch("os.kill"), patch("grid_metering.executors.reap", return_value=(0, False)),
+                patch("urllib.request.urlopen") as send,
+            ):
+                send.return_value.__enter__.return_value.read.return_value = json.dumps({
+                    "choices": [{"message": {"content": "{}"}}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                })
+                event = executor.query("a", "hello", **options)
+                self.assertEqual(event["type"], "inference.completed")
+                self.assertEqual(send.call_args.kwargs["timeout"], timeout)
+                body = json.loads(send.call_args.args[0].data)
+                self.assertEqual(body.get("response_format"), {"type": "json_object"} if options else None)
+                self.assertEqual(event["data"]["timeout_seconds"], timeout)
+                self.assertEqual(event["data"]["json_output"], bool(options))
+
+    def test_invalid_inference_timeout(self):
+        for timeout in (0, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                ModelExecutor(self.store).query("a", "hello", timeout_seconds=timeout)
+        self.assertFalse(self.store.list())
 
     def test_failed_work(self):
         with patch.dict(os.environ, LLAMA_SERVER="/missing-server"):

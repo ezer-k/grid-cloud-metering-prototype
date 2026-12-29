@@ -45,7 +45,10 @@ class ModelExecutor:
         self.store, self.port, self.threads = store, port, threads
 
     def query(self, customer_id, prompt, max_tokens=64, *, model=None,
-              context_size=4096, temperature=0.0, seed=None, system_prompt=None):
+              context_size=4096, temperature=0.0, seed=None, system_prompt=None,
+              json_output=False, timeout_seconds=300):
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be finite and positive")
         if not 0 < max_tokens < context_size:
             raise ValueError("max_tokens must be positive and smaller than context_size")
         if not math.isfinite(temperature) or temperature < 0:
@@ -55,6 +58,7 @@ class ModelExecutor:
         path = model_path(model) if model is not None else Path(
             os.getenv("MODEL_PATH", model_path("qwen-0.5b")))
         settings = {"model": path.name, "context_size": context_size, "max_tokens": max_tokens,
+                    "json_output": json_output, "timeout_seconds": timeout_seconds,
                     "temperature": temperature, "seed": seed, "has_system_prompt": system_prompt is not None}
         # Commit the start before executing any work.
         self.store.append("inference.started", customer_id=customer_id, subject_id=subject_id,
@@ -92,11 +96,13 @@ class ModelExecutor:
                 messages.insert(0, {"role": "system", "content": system_prompt})
             body = {"messages": messages,
                     "max_tokens": max_tokens, "temperature": temperature}
+            if json_output:
+                body["response_format"] = {"type": "json_object"}
             if seed is not None:
                 body["seed"] = seed
             req = urllib.request.Request(url + "/v1/chat/completions", json.dumps(body).encode(),
                                          {"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=300) as response:
+            with urllib.request.urlopen(req, timeout=timeout_seconds) as response:
                 payload = json.load(response)
             choice = payload["choices"][0]
             data["answer"] = choice["message"]["content"]

@@ -60,6 +60,8 @@ grid-metering inference --customer acme --model smollm2-1.7b "What is distribute
 
 All three downloads are pinned Q4_K_M GGUF files with SHA-256 checks. The default remains Qwen 2.5 0.5B. Set `GRID_MODEL_DIR` to share a model directory across checkouts. `--context-size` defaults to 4096, and sampling can be configured with `--temperature` and `--seed`.
 
+Python callers can pass `json_output=True` to `ModelExecutor.query()` to request a JSON object. Output defaults to plain text. The inference HTTP timeout defaults to 300 seconds and can be changed with `timeout_seconds`. Both settings are recorded in the ledger.
+
 Records `inference.started` before execution, then `inference.completed` or `inference.failed`. Successful inference includes input/output tokens, CPU time and elapsed time. Terminal inference events split elapsed time into `startup_wall_seconds` (through server readiness, or startup failure), `inference_wall_seconds` (readiness through request completion or failure), and `shutdown_wall_seconds` (cleanup). CPU and modeled energy remain whole-run totals.
 
 ### 2. Python function
