@@ -14,3 +14,6 @@ grid-metering = "grid_metering.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+grid_metering = ["models.json"]

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .ids import new_id
 from .metering import modeled_energy
+from .models import model_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,17 +44,27 @@ class ModelExecutor:
     def __init__(self, store, port=None, threads=3):
         self.store, self.port, self.threads = store, port, threads
 
-    def query(self, customer_id, prompt, max_tokens=64):
+    def query(self, customer_id, prompt, max_tokens=64, *, model=None,
+              context_size=4096, temperature=0.0, seed=None, system_prompt=None):
+        if not 0 < max_tokens < context_size:
+            raise ValueError("max_tokens must be positive and smaller than context_size")
+        if not math.isfinite(temperature) or temperature < 0:
+            raise ValueError("temperature must be finite and nonnegative")
         subject_id = new_id("inference")
         binary = os.getenv("LLAMA_SERVER", ROOT / "llama-b12994/llama-server")
-        model = os.getenv("MODEL_PATH", ROOT / "models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+        path = model_path(model) if model is not None else Path(
+            os.getenv("MODEL_PATH", model_path("qwen-0.5b")))
+        settings = {"model": path.name, "context_size": context_size, "max_tokens": max_tokens,
+                    "temperature": temperature, "seed": seed, "has_system_prompt": system_prompt is not None}
         # Commit the start before executing any work.
         self.store.append("inference.started", customer_id=customer_id, subject_id=subject_id,
-                          data={"model": Path(model).name})
+                          data=settings)
         start = time.monotonic()
         ready_at = None
         proc, cpu = None, 0.0
-        data = {"model": Path(model).name, "prompt": prompt}
+        data = settings | {"prompt": prompt}
+        if system_prompt is not None:
+            data["system_prompt"] = system_prompt
         usage = {}
         try:
             with socket.socket() as sock:
@@ -61,7 +72,7 @@ class ModelExecutor:
                 port = sock.getsockname()[1]
             url = f"http://127.0.0.1:{port}"
             proc = subprocess.Popen(
-                [binary, "-m", model, "-c", "2048", "-t", str(self.threads), "-ngl", "0",
+                [binary, "-m", path, "-c", str(context_size), "-t", str(self.threads), "-ngl", "0",
                  "--host", "127.0.0.1", "--port", str(port), "--no-webui"],
                 start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             while True:
@@ -76,13 +87,22 @@ class ModelExecutor:
                     if time.monotonic() - start > 120:
                         raise TimeoutError("Model startup timed out")
                     time.sleep(0.1)
-            body = {"messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": max_tokens, "temperature": 0.0}
+            messages = [{"role": "user", "content": prompt}]
+            if system_prompt is not None:
+                messages.insert(0, {"role": "system", "content": system_prompt})
+            body = {"messages": messages,
+                    "max_tokens": max_tokens, "temperature": temperature}
+            if seed is not None:
+                body["seed"] = seed
             req = urllib.request.Request(url + "/v1/chat/completions", json.dumps(body).encode(),
                                          {"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=300) as response:
                 payload = json.load(response)
-            data["answer"] = payload["choices"][0]["message"]["content"]
+            choice = payload["choices"][0]
+            data["answer"] = choice["message"]["content"]
+            data["finish_reason"] = choice.get("finish_reason")
+            if not isinstance(data["answer"], str):
+                raise ValueError("Model response did not contain text")
             usage = {k: payload["usage"][k] for k in
                      ("prompt_tokens", "completion_tokens", "total_tokens")}
         except Exception as exc:
